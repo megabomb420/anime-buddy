@@ -72,6 +72,7 @@ export interface AnimeSummary {
   season?: string;
   seasonYear?: number;
   episodes?: number;
+  duration?: number;
   genres: string[];
   tags: string[];
   synopsis?: string;

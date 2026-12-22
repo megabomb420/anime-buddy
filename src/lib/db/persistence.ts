@@ -453,3 +453,38 @@ export const persistence = {
     });
   },
 };
+
+/** One atomic step, including Ren's spoiler cap. Ignore stale UI and stale undo. */
+export async function markWatched(id: number, expected: number, total?: number) {
+  const tables = [db.libraryEntries, db.viewingProgress, db.spoilerStates];
+  return db.transaction("rw", tables, async () => {
+    const before = await db.libraryEntries.get(id);
+    if (!before || before.status !== "watching" || before.progress !== expected ||
+        (total && expected >= total)) return;
+    const progress = await db.viewingProgress.get(id);
+    const spoiler = await db.spoilerStates.get(id);
+    const next = expected + 1;
+    const updatedAt = now();
+    const after: LibraryEntry = {
+      ...before, progress: next, updatedAt,
+      ...(next === total ? { status: "completed", completedAt: updatedAt } : {}),
+    };
+    await db.libraryEntries.put(after);
+    await persistence.setProgress(id, next);
+    const savedProgress = await db.viewingProgress.get(id);
+    const savedSpoiler = await db.spoilerStates.get(id);
+    return () => db.transaction("rw", tables, async () => {
+      const current = await db.libraryEntries.get(id);
+      if (current?.updatedAt !== updatedAt || current.progress !== next ||
+          current.status !== after.status ||
+          (await db.viewingProgress.get(id))?.updatedAt !== savedProgress?.updatedAt ||
+          (await db.spoilerStates.get(id))?.updatedAt !== savedSpoiler?.updatedAt) return false;
+      await db.libraryEntries.put(before);
+      if (progress) await db.viewingProgress.put(progress);
+      else await db.viewingProgress.delete(id);
+      if (spoiler) await db.spoilerStates.put(spoiler);
+      else await db.spoilerStates.delete(id);
+      return true;
+    });
+  });
+}

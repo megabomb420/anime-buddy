@@ -14,5 +14,5 @@ export function PosterSkeleton({ className }: { className?: string }) {
 }
 
 export function HeroSkeleton() {
-  return <Shimmer className="h-[min(78dvh,640px)] min-h-[460px] w-full rounded-none" />;
+  return <Shimmer className="h-[min(50dvh,480px)] min-h-[350px] w-full rounded-none" />;
 }

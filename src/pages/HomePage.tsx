@@ -3,7 +3,6 @@ import { Link, useNavigate } from "react-router";
 import {
   CalendarDays,
   Camera,
-  Compass,
   Gem,
   MessageCircle,
   Sparkles,
@@ -21,7 +20,9 @@ import { PosterRow, SectionHeader } from "@/components/anime/PosterRow";
 import { HeroSkeleton } from "@/components/anime/Skeletons";
 import { AppVersionFooter } from "@/components/AppVersionFooter";
 import { undoToast } from "@/lib/undo";
-import { airingCountdownLabel, airingWeekdayLabel, AIRING_WEEK_MS } from "@/lib/airing";
+import { ContinueWatching } from "@/components/anime/ContinueWatching";
+import type { WatchMode } from "@/lib/time-budget";
+import { airingWeekdayLabel, AIRING_WEEK_MS } from "@/lib/airing";
 import type { AiringInfo } from "@/types/anime";
 import { persistence } from "@/lib/db/persistence";
 import { recommendationService } from "@/lib/services/RecommendationService";
@@ -57,7 +58,7 @@ function RecommendationCard({
     void (async () => {
       const map: Record<number, AnimeSummary> = {};
       for (const item of rec.items) {
-        const a = await animeCatalogService.getAnime(item.anilistId);
+        const a = await animeCatalogService.getAnime(item.anilistId).catch(() => null);
         if (a) map[item.anilistId] = a;
       }
       setAnimeMap(map);
@@ -121,7 +122,9 @@ export default function HomePage() {
   const [tonightRecs, setTonightRecs] = useState<RecommendationRecord | null>(null);
   const [hiddenGemRecs, setHiddenGemRecs] = useState<RecommendationRecord | null>(null);
   const [surpriseRecs, setSurpriseRecs] = useState<RecommendationRecord | null>(null);
-  const [continueWatching, setContinueWatching] = useState<Array<{ anime: AnimeSummary; progress: number }>>([]);
+  const [watchMode, setWatchMode] = useState<WatchMode>("episode");
+  const [tonightError, setTonightError] = useState(false);
+  const tonightRequest = useRef(0);
   const [airing, setAiring] = useState<Record<number, AiringInfo>>({});
   const [thisWeek, setThisWeek] = useState<Array<{ anime: AnimeSummary; info: AiringInfo }>>([]);
   const [loadingTonight, setLoadingTonight] = useState(false);
@@ -167,14 +170,6 @@ export default function HomePage() {
       setHeroIndex(0);
       setCatalogLoading(false);
 
-      const watching = library.filter((e) => e.status === "watching");
-      const cw: Array<{ anime: AnimeSummary; progress: number }> = [];
-      for (const entry of watching.slice(0, 5)) {
-        const anime = await animeCatalogService.getAnime(entry.anilistId);
-        if (anime) cw.push({ anime, progress: entry.progress });
-      }
-      setContinueWatching(cw);
-
       // "This week" rail: next episodes of anything on the watching /
       // plan-to-watch list airing within the next 7 days.
       const airingIds = library
@@ -189,8 +184,7 @@ export default function HomePage() {
           .slice(0, 12);
         const week: Array<{ anime: AnimeSummary; info: AiringInfo }> = [];
         for (const [id, info] of soon) {
-          const known = cw.find((c) => c.anime.anilistId === id)?.anime;
-          const anime = known ?? (await animeCatalogService.getAnime(id));
+          const anime = await animeCatalogService.getAnime(id).catch(() => null);
           if (anime) week.push({ anime, info });
         }
         setThisWeek(week);
@@ -286,21 +280,27 @@ export default function HomePage() {
     setHeroEpoch((e) => e + 1);
   }
 
-  async function loadTonight(minutes: number) {
+  async function loadTonight(minutes: number, mode = watchMode) {
+    const request = ++tonightRequest.current;
     setSelectedMinutes(minutes);
+    setTonightRecs(null);
+    setTonightError(false);
     setLoadingTonight(true);
     try {
       const rec = await recommendationService.recommend({
-        query: minutes < 9999 ? `Something I can finish in about ${minutes} minutes` : "Something binge-worthy",
+        query: minutes < 9999 ? "Tonight" : "Something binge-worthy",
         context: "tonight",
         requireCrunchyroll: false,
+        localOnly: minutes < 9999,
+        candidateLimit: 50,
+        watchMode: mode,
         timeBudgetMinutes: minutes,
       });
-      setTonightRecs(rec);
+      if (request === tonightRequest.current) setTonightRecs(rec);
     } catch {
-      /* optional */
+      if (request === tonightRequest.current) setTonightError(true);
     } finally {
-      setLoadingTonight(false);
+      if (request === tonightRequest.current) setLoadingTonight(false);
     }
   }
 
@@ -349,53 +349,56 @@ export default function HomePage() {
         />
       ) : null}
 
-      <section className="mt-8">
-        <SectionHeader title="Trending now" kicker="Live catalog" href="/discover" />
-        <PosterRow
-          items={trending.filter((a) => a.anilistId !== hero?.anilistId)}
-          loading={catalogLoading}
-          size="lg"
-        />
-      </section>
+      <ContinueWatching airing={airing} />
+      {forYou[0] && (
+        <Link to="/buddy"
+          state={{ prefill: `Would I like ${forYou[0].title.english ?? forYou[0].title.romaji} based on my library? No spoilers.` }}
+          className="mx-4 mt-5 flex items-center gap-3 rounded-2xl border border-indigo-400/25 bg-indigo-400/10 px-4 py-3">
+          <MessageCircle className="h-5 w-5 shrink-0 text-indigo-300" />
+          <span className="min-w-0">
+            <span className="block text-xs font-semibold text-indigo-300">Ask Ren</span>
+            <span className="line-clamp-2 text-sm">Would I like {forYou[0].title.english ?? forYou[0].title.romaji}?</span>
+          </span>
+        </Link>
+      )}
 
-      <section className="mt-8">
-        <SectionHeader
-          title="For you"
-          kicker={forYouKicker}
-          href="/discover"
-          action={
-            forYou.length > 0 ? (
-              <button
-                type="button"
-                aria-label="Refresh For you"
-                onClick={() => void refreshForYou()}
-                disabled={forYouLoading}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
-              >
-                <RefreshCw className={forYouLoading ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-              </button>
-            ) : undefined
-          }
-        />
-        {forYouLoading || forYou.length > 0 ? (
-          <PosterRow
-            items={forYou}
-            loading={forYouLoading}
-            size="lg"
-            reasons={forYouReasons}
-            onFeedback={(id, kind) => void forYouFeedback(id, kind)}
+      {(forYouEmpty !== "no-taste" || forYou.length > 0) && (
+        <section className="mt-8">
+          <SectionHeader
+            title="For you"
+            kicker={forYouKicker}
+            href="/discover"
+            action={
+              forYou.length > 0 ? (
+                <button
+                  type="button"
+                  aria-label="Refresh For you"
+                  onClick={() => void refreshForYou()}
+                  disabled={forYouLoading}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+                >
+                  <RefreshCw className={forYouLoading ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+                </button>
+              ) : undefined
+            }
           />
-        ) : (
-          <p className="px-4 text-sm text-muted-foreground">
-            {forYouEmpty === "no-taste"
-              ? "Rate or log a few titles. This row is scored from your library — AniList supplies the names."
-              : "Nothing ranked yet. Rate a title in Library or Discover."}
-          </p>
-        )}
-      </section>
-
-      <div className="mx-auto max-w-md space-y-8 px-4 pt-8">
-        {onboardingDone === false && (
+          {forYouLoading || forYou.length > 0 ? (
+            <PosterRow
+              items={forYou}
+              loading={forYouLoading}
+              size="lg"
+              reasons={forYouReasons}
+              onFeedback={(id, kind) => void forYouFeedback(id, kind)}
+            />
+          ) : (
+            <p className="px-4 text-sm text-muted-foreground">
+              Nothing ranked yet. Rate a title in Library or Discover.
+            </p>
+          )}
+        </section>
+      )}
+      <div className="mx-auto max-w-md space-y-8 px-4 pt-6">
+        {onboardingDone === false && !counts.library && !counts.ratings && (
           <section className="space-y-3 rounded-xl border border-border bg-card p-4">
             <h2 className="font-medium">Build your taste</h2>
             <p className="text-sm text-muted-foreground">
@@ -406,17 +409,65 @@ export default function HomePage() {
                 <Link to="/discover">Rate some anime</Link>
               </Button>
               <Button asChild size="sm" variant="secondary">
-                <Link to="/buddy">Just start talking</Link>
+                <Link to="/buddy">Ask Ren</Link>
               </Button>
             </div>
           </section>
         )}
 
-        <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <section className="space-y-3">
+          <div className="flex items-center gap-2">
+            <Moon className="h-4 w-4 text-primary" />
+            <h2 className="font-medium">Tonight</h2>
+          </div>
+          <p className="text-sm text-muted-foreground">How much time do you have?</p>
+          <div className="flex rounded-xl bg-muted p-1" role="group" aria-label="Watch goal">
+            {(["episode", "finish"] as const).map((mode) => (
+              <Button key={mode} variant={mode === watchMode ? "default" : "ghost"}
+                aria-pressed={mode === watchMode} className="h-10 flex-1 px-2 text-xs"
+                onClick={() => {
+                  setWatchMode(mode);
+                  if (selectedMinutes && selectedMinutes < 9999) void loadTonight(selectedMinutes, mode);
+                }}>
+                {mode === "episode" ? "One episode or film" : "Finish a title"}
+              </Button>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {TONIGHT_OPTIONS.map((opt) => (
+              <Button
+                key={opt.label}
+                variant={selectedMinutes === opt.minutes ? "default" : "outline"}
+                size="sm"
+                aria-pressed={selectedMinutes === opt.minutes}
+                onClick={() => loadTonight(opt.minutes)}
+              >
+                {opt.label}
+              </Button>
+            ))}
+          </div>
+          <div aria-live="polite" className="text-sm text-muted-foreground">
+            {loadingTonight && <p>Checking runtimes…</p>}
+            {tonightError && <p>Couldn’t load the catalog. Tap a time to retry.</p>}
+            {tonightRecs && !tonightRecs.items.length && <p>No matching picks here. Try another time or watch goal.</p>}
+            {selectedMinutes === 9999 && <p>All night · no time or finish limit</p>}
+          </div>
+          {tonightRecs && <RecommendationCard key={tonightRecs.id} rec={tonightRecs} onFeedback={recordFeedback} />}
+        </section>
+      </div>
+      {(catalogLoading || trending.length > 0) && <section className="mt-8">
+        <SectionHeader title="Trending now" kicker="Live catalog" href="/discover" />
+        <PosterRow
+          items={trending.filter((a) => a.anilistId !== hero?.anilistId)}
+          loading={catalogLoading}
+          size="lg"
+        />
+      </section>}
+
+      <div className="mx-auto max-w-md space-y-8 px-4 pt-6">
+        <section className="grid grid-cols-2 gap-3">
           {[
             { icon: Camera, label: "Scan poster or screenshot", to: "/scan" },
-            { icon: Compass, label: "Discover", to: "/discover" },
-            { icon: MessageCircle, label: "Ask Buddy", to: "/buddy" },
             { icon: Dna, label: "Taste DNA", to: "/profile#taste" },
             { icon: UsersRound, label: "Characters", to: "/characters" },
             { icon: Sparkles, label: "Surprise Me", action: loadSurprise },
@@ -431,51 +482,17 @@ export default function HomePage() {
               {item.to ? (
                 <Link to={item.to}>
                   <item.icon className="h-5 w-5" />
-                  <span className="text-xs">{item.label}</span>
+                  <span className="whitespace-normal text-xs">{item.label}</span>
                 </Link>
               ) : (
                 <>
                   <item.icon className="h-5 w-5" />
-                  <span className="text-xs">{item.label}</span>
+                  <span className="whitespace-normal text-xs">{item.label}</span>
                 </>
               )}
             </Button>
           ))}
         </section>
-
-        {continueWatching.length > 0 && (
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-medium">Continue Watching</h2>
-              <Button variant="ghost" size="sm" className="h-6 text-xs" asChild>
-                <Link to="/library">View all</Link>
-              </Button>
-            </div>
-            <div className="flex gap-3 overflow-x-auto pb-2">
-              {continueWatching.map(({ anime, progress }) => (
-                <button
-                  key={anime.anilistId}
-                  className="flex w-24 shrink-0 flex-col gap-1 text-left"
-                  onClick={() => navigate(`/anime/${anime.anilistId}`)}
-                >
-                  {anime.coverImage ? (
-                    <img src={anime.coverImage} alt="" className="h-32 w-24 rounded-md object-cover" loading="lazy" />
-                  ) : (
-                    <div className="h-32 w-24 rounded-md bg-muted" />
-                  )}
-                  <span className="text-[10px] text-muted-foreground">Ep {progress}</span>
-                  {airing[anime.anilistId] && (
-                    <span className="text-[10px] font-medium text-primary">
-                      Next: Ep {airing[anime.anilistId].episode} ·{" "}
-                      {airingCountdownLabel(airing[anime.anilistId].airingAt)}
-                    </span>
-                  )}
-                  <span className="line-clamp-2 text-xs font-medium">{anime.title.english ?? anime.title.romaji}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
 
         {thisWeek.length > 0 && (
           <section className="space-y-3">
@@ -505,27 +522,7 @@ export default function HomePage() {
           </section>
         )}
 
-        <section className="space-y-3">
-          <div className="flex items-center gap-2">
-            <Moon className="h-4 w-4 text-primary" />
-            <h2 className="font-medium">Tonight</h2>
-          </div>
-          <p className="text-sm text-muted-foreground">How much time do you have?</p>
-          <div className="flex flex-wrap gap-2">
-            {TONIGHT_OPTIONS.map((opt) => (
-              <Button
-                key={opt.label}
-                variant={selectedMinutes === opt.minutes ? "default" : "outline"}
-                size="sm"
-                onClick={() => loadTonight(opt.minutes)}
-              >
-                {opt.label}
-              </Button>
-            ))}
-          </div>
-          {loadingTonight && <p className="text-sm text-muted-foreground">Finding something perfect…</p>}
-          {tonightRecs && <RecommendationCard rec={tonightRecs} onFeedback={recordFeedback} />}
-        </section>
+
 
         <section className="space-y-3">
           <div className="flex items-center justify-between">

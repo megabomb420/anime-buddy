@@ -21,7 +21,7 @@ import { passesContentPolicy } from "@/lib/age/normalize";
 import { isConfirmedOnCrunchyroll } from "@/lib/availability/resolve";
 import { isVagueCatalogQuery } from "@/lib/buddy-intent";
 import { persistence } from "@/lib/db/persistence";
-import { fitsTimeBudget } from "@/lib/time-budget";
+import { fitsTimeBudget, runtimeLabel, type WatchMode } from "@/lib/time-budget";
 import { allowsUpcomingTitles, isWatchableNow } from "@/lib/recommendation-constraints";
 import { animeTitle } from "@/lib/media";
 import { providers } from "@/lib/providers";
@@ -62,6 +62,7 @@ export interface RecommendOptions {
   requireCrunchyroll?: boolean;
   /** Hard "finishable in N minutes" filter (Tonight). 9999+ = no limit. */
   timeBudgetMinutes?: number;
+  watchMode?: WatchMode;
 }
 
 function currentSeason(): { season: string; year: number } {
@@ -107,8 +108,7 @@ export class RecommendationService {
   }
 
   /** Deterministic local taste score for one candidate. */
-  private async localTasteScore(anime: AnimeSummary): Promise<number> {
-    const signals = await persistence.getTasteSignals();
+  private localTasteScore(anime: AnimeSummary, signals: Awaited<ReturnType<typeof persistence.getTasteSignals>>): number {
     if (signals.length === 0) return anime.anilistScore ? anime.anilistScore / 100 : 0.5;
 
     const genreWeights = new Map<string, number[]>();
@@ -178,12 +178,21 @@ export class RecommendationService {
     const requireCrunchyroll = options.requireCrunchyroll ?? true;
     const hard = await this.buildHardConstraints(region, requireCrunchyroll);
 
-    const rawCandidates = await this.sourceCandidates(
+    const budget = options.timeBudgetMinutes;
+    const mode = options.watchMode ?? "episode";
+    const timed = budget != null && budget < 9999;
+    const discovery = () => this.sourceCandidates(
       options.query,
       options.context,
       options.candidateLimit ?? 30,
     );
 
+    const rawCandidates = timed && mode === "finish"
+      ? uniqueAnime((await Promise.all([
+          animeCatalogService.getShortTitles(budget).catch(() => []),
+          discovery(),
+        ])).flat())
+      : await discovery();
     const excluded = new Set(hard.excludeAnilistIds ?? []);
     let candidates = rawCandidates.filter((c) => !excluded.has(c.anilistId));
 
@@ -201,13 +210,7 @@ export class RecommendationService {
       }),
     );
 
-    let usedBudgetFallback = false;
-    const budget = options.timeBudgetMinutes;
-    if (budget != null && budget < 9999) {
-      const fits = candidates.filter((c) => fitsTimeBudget(c, budget));
-      if (fits.length > 0) candidates = fits;
-      else usedBudgetFallback = true;
-    }
+    if (timed) candidates = candidates.filter((c) => fitsTimeBudget(c, budget, mode));
 
     let pool = candidates;
     let fellBackToCandidates = false;
@@ -225,9 +228,8 @@ export class RecommendationService {
 
     pool = pool.slice(0, 30);
 
-    const scored = await Promise.all(
-      pool.map(async (c) => ({ anime: c, score: await this.localTasteScore(c) })),
-    );
+    const signals = await persistence.getTasteSignals();
+    const scored = pool.map((anime) => ({ anime, score: this.localTasteScore(anime, signals) }));
     scored.sort((a, b) => b.score - a.score);
     const localPool = scored.map((s) => s.anime);
 
@@ -258,12 +260,15 @@ export class RecommendationService {
       items = this.localFallback(scored);
     }
 
-    let reasonSuffix = fellBackToCandidates
-      ? " (Crunchyroll availability unconfirmed — shown as candidate)"
-      : "";
-    if (usedBudgetFallback) {
-      reasonSuffix += " (nothing fits that time budget — shortest matches shown)";
+    if (timed) {
+      const byId = new Map(pool.map((anime) => [anime.anilistId, anime]));
+      items = items.map((item) => {
+        const anime = byId.get(item.anilistId)!;
+        const genres = anime.genres.slice(0, 2).join(" · ");
+        return { ...item, reason: [runtimeLabel(anime, mode), genres].filter(Boolean).join(" · ") };
+      });
     }
+    const reasonSuffix = fellBackToCandidates ? " (Crunchyroll availability unconfirmed)" : "";
     if (reasonSuffix) {
       items = items.map((i) => ({ ...i, reason: i.reason + reasonSuffix }));
     }

@@ -54,7 +54,7 @@ export function FeaturedHero({
 
   return (
     <section
-      className="relative isolate h-[min(78dvh,640px)] min-h-[460px] overflow-hidden"
+      className="relative isolate h-[min(50dvh,480px)] min-h-[350px] overflow-hidden"
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
     >
@@ -71,7 +71,7 @@ export function FeaturedHero({
         <div className="absolute inset-0 bg-gradient-to-t from-background via-background/25 to-transparent" />
       </div>
 
-      <div className="relative z-10 flex h-full flex-col justify-end px-4 pb-8 pt-16">
+      <div className="relative z-10 flex h-full flex-col justify-end px-4 pb-6 pt-10">
         <div className="hero-copy max-w-lg space-y-3">
           <div className="flex items-center gap-3">
             <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-primary">Featured</p>
@@ -94,10 +94,10 @@ export function FeaturedHero({
             )}
           </div>
           <div>
-            <h1 className="text-[2.15rem] leading-[1.05] font-semibold tracking-tight text-balance">
+            <h1 className="line-clamp-2 text-[1.875rem] sm:text-[2.15rem] leading-[1.05] font-semibold tracking-tight text-balance">
               {title}
             </h1>
-            {native && <p className="mt-2 text-sm text-muted-foreground">{native}</p>}
+            {native && <p className="mt-2 truncate text-sm text-muted-foreground">{native}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             {score && (

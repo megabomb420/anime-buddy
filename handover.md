@@ -1,8 +1,8 @@
 # Anime Buddy — Handover (for the next agent)
 
-**Date:** 2026-08-25  
-**App version:** `0.3.35`<br>
-**Release:** v0.3.35 — simplified bottom navigation; use `git log -1` for the commit SHA<br>
+**Date:** 2026-12-22<br>
+**App version:** `0.3.36`<br>
+**Release:** v0.3.36 — timed picks and quick episode logging; use `git log -1` for the commit SHA<br>
 **Live PWA:** https://megabomb420.github.io/anime-buddy/  
 **Source:** https://github.com/megabomb420/anime-buddy  
 **Worker:** https://anime-buddy-worker.whip-blanket.workers.dev  
@@ -50,13 +50,13 @@ When debugging “Buddy doesn’t find X”: catalog-search normalization (`×`/
 
 | Surface | State |
 | --- | --- |
-| Pages | **v0.3.35** — `version.json` must match `package.json` after the Pages workflow completes |
+| Pages | **v0.3.36** — `version.json` must match `package.json` after the Pages workflow completes |
 | Worker `/api/health` | `{ ok, vision:true, tmdb:false, chat:"sse", thinking:true, tools:true, catalog:"anilist" }` |
 | Worker tools | Live. Persona includes spoiler lock and Ren/card alignment. |
 | Worker GitHub Action | Green for `3b030e8` (run 10, 2026-08-25). It runs on `worker/**` changes or manually. Secrets live in Settings → Secrets → **Actions**. Token scope: Cloudflare **Edit Cloudflare Workers** template |
 | Owner CLI | `wrangler` owner login works as a fallback; CI is primary. Do not put account emails or IDs in this public file. |
 
-If the phone still shows an old footer: clear site data for `megabomb420.github.io`. Footer must read **v0.3.35**.
+If the phone still shows an old footer: use Update and reopen online. Export before any reset to prevent data loss. Footer must read **v0.3.36**.
 
 ```bash
 curl -s https://megabomb420.github.io/anime-buddy/version.json
@@ -96,6 +96,7 @@ curl -s https://anime-buddy-worker.whip-blanket.workers.dev/api/health
 | 0.3.33 | **Shareable Taste DNA card** — Profile → Taste DNA → **Share** renders a 1080×1350 PNG on a canvas (summary blurb + top-5 genre bars + completed/avg/hours stats + footer URL), then `navigator.share` with files or PNG download fallback. `src/lib/taste-card.ts` (canvas) + `src/lib/taste-card-text.ts` (pure `wrapWords`/`clampLines`, unit-tested). AbortError from a cancelled share sheet is swallowed quietly |
 | 0.3.34 | **Ren/card alignment + feature discoverability** — recommendation candidates no longer render automatically. `buddy-card-selection.ts` attaches only titles Ren explicitly names; recommendation turns require an immediate 1–3 title answer using exact AniList names; card-side AI reasons were removed; normal watch-now recs exclude `NOT_YET_RELEASED`/`CANCELLED`. Profile is now in bottom nav, inactive Scan no longer looks selected, Home exposes Taste DNA + Characters, Profile has section shortcuts, and active chats keep quick actions visible. |
 | 0.3.35 | **Simpler bottom navigation** — Scan is no longer a permanent tab. The bottom bar is Home, Discover, Library, Buddy and Profile; Home and Profile expose **Scan poster or screenshot** as a contextual action. Profile moves the Scan + Buddy connection card to the very end. |
+| 0.3.36 | Home prioritizes Continue watching and a prefilled Ren question. The markWatched transaction includes progress, completion and spoiler state with guarded Undo. Tonight uses AniList duration and separate episode and finish modes, replacing the 0.3.25 estimates. Added PNG icons and bounded cover caching. |
 
 Worker CI is primary; owner CLI deploy remains the fallback.
 
@@ -124,10 +125,10 @@ Worker CI is primary; owner CLI deploy remains the fallback.
 | `worker/src/persona.ts` | Server system prompt (must stay aligned with client) |
 | `worker/src/catalog-tools.ts` + `anilist.ts` | Worker AniList tools |
 
-Tests (no npm test script):
+Tests use Node 22.6+ with type stripping.
 
 ```bash
-node --experimental-strip-types --test src/lib/buddy-library.test.ts src/lib/buddy/persona.test.ts src/lib/buddy-catalog.test.ts src/lib/buddy-intent.test.ts src/lib/taste-rank.test.ts src/lib/catalog-search.test.ts src/lib/buddy-session.test.ts src/lib/time-budget.test.ts src/lib/airing.test.ts src/lib/anilist-import.test.ts src/lib/buddy-type.test.ts src/lib/taste-card-text.test.ts src/lib/buddy-card-selection.test.ts src/lib/recommendation-constraints.test.ts
+npm test
 node node_modules/typescript/bin/tsc -b --pretty false
 ```
 
@@ -199,4 +200,4 @@ Rule stays: **LLM talks / plans; AniList is facts; user confirms writes.**
 - Keep Ren router order.
 - Never invent anime metadata; resolve via AniList ids.
 - User-facing change → handover + README same window.
-- After Pages: confirm `version.json` and Home footer. If mismatch, wait for Actions or clear site data.
+- After Pages: confirm `version.json` and Home footer. If mismatch, wait for Actions and reopen online.

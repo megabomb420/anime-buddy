@@ -24,7 +24,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: [],
+      includeAssets: ["icon-180.png"],
       manifest: {
         name: "Anime Buddy",
         short_name: "Anime Buddy",
@@ -35,6 +35,8 @@ export default defineConfig({
         orientation: "portrait",
         start_url: "./",
         icons: [
+          { src: "icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "icon-512.png", sizes: "512x512", type: "image/png" },
           {
             src: "pwa-icon.svg",
             sizes: "any",
@@ -48,6 +50,16 @@ export default defineConfig({
         clientsClaim: true,
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
+          {
+            urlPattern: ({ request, url }) => request.destination === "image" &&
+              url.hostname === "s4.anilist.co" && url.pathname.startsWith("/file/anilistcdn/media/anime/cover/"),
+            handler: "CacheFirst",
+            options: {
+              cacheName: "anime-buddy-covers-v1",
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: { maxEntries: 60, maxAgeSeconds: 14 * 86400, purgeOnQuotaError: true },
+            },
+          },
           {
             urlPattern: ({ url }) => url.pathname.endsWith("/version.json"),
             handler: "NetworkOnly",

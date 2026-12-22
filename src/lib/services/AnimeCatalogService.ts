@@ -106,6 +106,15 @@ export class AnimeCatalogService {
     return remember(key, results);
   }
 
+  async getShortTitles(minutes: number): Promise<AnimeSummary[]> {
+    const key = `short:${minutes}`;
+    const cached = recall(key);
+    if (cached) return cached;
+    const items = await providers.catalog.getShortTitles(minutes);
+    await Promise.all(items.map((item) => persistence.cacheAnime(item)));
+    return remember(key, items);
+  }
+
   async getPopular(limit = 20): Promise<AnimeSummary[]> {
     const key = `popular:${limit}`;
     const cached = recall(key);

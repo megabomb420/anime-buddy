@@ -58,6 +58,7 @@ interface RawMedia {
   title?: { romaji?: string | null; english?: string | null; native?: string | null } | null;
   coverImage?: { large?: string | null; extraLarge?: string | null } | null;
   episodes?: number | null;
+  duration?: number | null;
   format?: string | null;
   status?: string | null;
   season?: string | null;
@@ -78,6 +79,7 @@ function toSummary(m: RawMedia): AnimeSummary {
     },
     coverImage: m.coverImage?.extraLarge ?? m.coverImage?.large ?? undefined,
     episodes: m.episodes ?? undefined,
+    duration: m.duration ?? undefined,
     format: m.format ?? undefined,
     status: m.status ?? undefined,
     season: m.season ?? undefined,
@@ -104,7 +106,7 @@ const QUERY = `query ($name: String!, $chunk: Int) {
           id
           title { romaji english native }
           coverImage { extraLarge large }
-          episodes
+          episodes duration
           format
           status
           season

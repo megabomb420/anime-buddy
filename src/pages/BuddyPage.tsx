@@ -171,6 +171,7 @@ async function catalogPicksFor(text: string): Promise<{ picks: RecPick[]; factsT
     localOnly: !getWorkerUrl(),
     candidateLimit: 24,
     timeBudgetMinutes: prompt.timeBudgetMinutes,
+    watchMode: /\b(finish|whole|entire|one sitting|na raz|całość|skończ|obejrzeć w całości)/i.test(text) ? "finish" : "episode",
   });
   const animes: AnimeSummary[] = [];
   const picks: RecPick[] = [];

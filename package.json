@@ -1,10 +1,11 @@
 {
   "name": "anime-buddy",
   "private": true,
-  "version": "0.3.35",
+  "version": "0.3.36",
   "type": "module",
   "homepage": "https://megabomb420.github.io/anime-buddy/",
   "scripts": {
+    "test": "node --experimental-strip-types --test src/lib/*.test.ts src/lib/buddy/*.test.ts",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",

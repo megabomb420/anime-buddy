@@ -21,7 +21,7 @@ const ANIME_FIELDS = `
   status
   season
   seasonYear
-  episodes
+  episodes duration
   genres
   tags { name }
   description(asHtml: false)
@@ -55,6 +55,7 @@ interface AnilistMedia {
   season?: string | null;
   seasonYear?: number | null;
   episodes?: number | null;
+  duration?: number | null;
   genres?: string[] | null;
   tags?: Array<{ name: string }> | null;
   description?: string | null;
@@ -110,6 +111,7 @@ function toSummary(m: AnilistMedia): AnimeSummary {
     season: m.season ?? undefined,
     seasonYear: m.seasonYear ?? undefined,
     episodes: m.episodes ?? undefined,
+    duration: m.duration ?? undefined,
     genres: m.genres ?? [],
     tags: (m.tags ?? []).map((t) => t.name),
     synopsis: m.description ?? undefined,
@@ -167,6 +169,20 @@ export class AniListProvider implements CatalogProvider {
         }
       }`,
       { perPage: limit },
+    );
+    return data.Page.media.map(toSummary);
+  }
+
+  /** Include short films and OVAs that rarely surface in the trending feed. */
+  async getShortTitles(minutes: number): Promise<AnimeSummary[]> {
+    const data = await gql<{ Page: { media: AnilistMedia[] } }>(
+      `query ($max: Int!) {
+        Page(perPage: 40) {
+          media(type: ANIME, status: FINISHED, isAdult: false, duration_lesser: $max,
+                episodes_lesser: 7, sort: POPULARITY_DESC) { ${ANIME_FIELDS} }
+        }
+      }`,
+      { max: minutes + 1 },
     );
     return data.Page.media.map(toSummary);
   }
